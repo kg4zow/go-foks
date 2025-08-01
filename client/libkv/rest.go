@@ -1,27 +1,38 @@
 package libkv
 
 import (
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/foks-proj/go-foks/client/libclient"
 	"github.com/foks-proj/go-foks/lib/core"
 	"github.com/foks-proj/go-foks/proto/lcl"
 	proto "github.com/foks-proj/go-foks/proto/lib"
+	"github.com/foks-proj/go-foks/proto/rem"
 )
+
+type RESTPagination struct {
+	Num       int
+	HMac      *proto.HMAC
+	TimeMicro proto.TimeMicro
+	DirID     *proto.DirID
+}
 
 type RESTArgs struct {
 	ActingAs *proto.FQTeamParsed
 	Path     proto.KVPath
 	Roles    proto.RolePairOpt
+	Page     *RESTPagination
 }
 
 type RESTer interface {
 	Put(m libclient.MetaContext, args RESTArgs, rdr io.Reader) error
-	Get(m libclient.MetaContext, args RESTArgs, targ io.Writer) error
+	Get(m libclient.MetaContext, args RESTArgs, targ http.ResponseWriter) error
 	Delete(m libclient.MetaContext, args RESTArgs) error
 }
 
@@ -164,6 +175,52 @@ func (r *restReqV0) dispatch(m libclient.MetaContext) error {
 	return nil
 }
 
+func (r *restReqV0) parsePagination(m libclient.MetaContext) error {
+	var ret RESTPagination
+	var isSet bool
+
+	if num := r.req.URL.Query().Get("page_num"); num != "" {
+		n, err := strconv.Atoi(num)
+		if err == nil {
+			isSet = true
+			ret.Num = n
+		}
+	}
+
+	if hmac := r.req.URL.Query().Get("page_hmac"); len(hmac) == 64 {
+		h, err := hex.DecodeString(hmac)
+		if err == nil {
+			isSet = true
+			var targ proto.HMAC
+			if len(targ) == len(h) {
+				copy(targ[:], h)
+				ret.HMac = &targ
+			}
+		}
+	}
+
+	if timeMicro := r.req.URL.Query().Get("page_time_micro"); timeMicro != "" {
+		tm, err := strconv.ParseInt(timeMicro, 10, 64)
+		if err == nil {
+			isSet = true
+			ret.TimeMicro = proto.TimeMicro(tm)
+		}
+	}
+	if dirID := r.req.URL.Query().Get("dir_id"); len(dirID) > 0 {
+		var kvnid proto.KVNodeID
+		if err := kvnid.ImportFromString(dirID); err == nil && kvnid.IsDir() {
+			isSet = true
+			dirId, _ := kvnid.ToDirID()
+			ret.DirID = dirId
+		}
+	}
+
+	if isSet {
+		r.ra.Page = &ret
+	}
+	return nil
+}
+
 func (r *restReqV0) handleWithError(m libclient.MetaContext) error {
 	err := r.auth(m)
 	if err != nil {
@@ -171,6 +228,11 @@ func (r *restReqV0) handleWithError(m libclient.MetaContext) error {
 	}
 
 	err = r.parsePath(m)
+	if err != nil {
+		return err
+	}
+
+	err = r.parsePagination(m)
 	if err != nil {
 		return err
 	}
@@ -321,18 +383,50 @@ func (m *MinderRESTWrapper) Put(
 	)
 }
 
+func marshalListToJSON(targ http.ResponseWriter, list *rem.KVListRes) error {
+	return core.NotImplementedError{}
+}
+
 func (m *MinderRESTWrapper) list(
 	mc libclient.MetaContext,
 	args RESTArgs,
-	targ io.Writer,
+	targ http.ResponseWriter,
 ) error {
-	return core.NotImplementedError{}
+	kvmc := NewMetaContext(mc).SetActiveUser(m.m.au)
+	cfg := lcl.KVConfig{
+		ActingAs: args.ActingAs,
+		Roles:    args.Roles,
+	}
+
+	opts := rem.KVListOpts{}
+	var dirId *proto.DirID
+	if args.Page != nil {
+		if args.Page.Num > 0 {
+			opts.Num = uint64(args.Page.Num)
+		}
+		if args.Page.HMac != nil {
+			opts.Start = proto.NewKVListPaginationWithMac(*args.Page.HMac)
+		} else if args.Page.TimeMicro > 0 {
+			opts.Start = proto.NewKVListPaginationWithTime(args.Page.TimeMicro)
+		}
+		dirId = args.Page.DirID
+	}
+	tmp, err := m.m.List(kvmc, cfg, args.Path, dirId, opts)
+	if err != nil {
+		return err
+	}
+
+	err = marshalListToJSON(targ, tmp)
+	if err != nil {
+		return err
+	}
+	return nil
 }
 
 func (m *MinderRESTWrapper) Get(
 	mc libclient.MetaContext,
 	args RESTArgs,
-	targ io.Writer,
+	targ http.ResponseWriter,
 ) error {
 	if strings.HasSuffix(args.Path.String(), "/") {
 		return m.list(mc, args, targ)
@@ -367,5 +461,10 @@ func (m *MinderRESTWrapper) Delete(
 	mc libclient.MetaContext,
 	args RESTArgs,
 ) error {
-	return core.NotImplementedError{}
+	kvmc := NewMetaContext(mc).SetActiveUser(m.m.au)
+	cfg := lcl.KVConfig{
+		ActingAs: args.ActingAs,
+		Roles:    args.Roles,
+	}
+	return m.m.Unlink(kvmc, cfg, args.Path)
 }

@@ -3352,6 +3352,28 @@ func (f *FileID) KVNodeID() KVNodeID {
 	return ret
 }
 
+func (k *KVNodeID) ImportFromString(s string) error {
+	if len(s) < 2 {
+		return DataError("bad kv node id")
+	}
+	b, err := B62DecodeByte(s[0])
+	if err != nil {
+		return err
+	}
+	k[0] = b
+	if len(s) > 1 {
+		d, err := B62Decode(s[1:])
+		if err != nil {
+			return err
+		}
+		if len(d) != len(k)-1 {
+			return DataError("bad kv node id length")
+		}
+		copy(k[1:], d)
+	}
+	return nil
+}
+
 func (k KVNodeID) StringErr() (string, error) {
 	if len(k) < 2 {
 		return "", DataError("bad kv node id")

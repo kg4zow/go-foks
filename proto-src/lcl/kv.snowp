@@ -100,6 +100,10 @@ struct ChunkNoncePayload @0xadba174b7e8dcc08 {
     final @2 : Bool;
 }
 
+struct KVRestListenInfo {
+    port @0 : lib.Port;
+}
+
 typedef KVRestAuthToken = Text; // a token to authenticate with the REST API
 
 protocol KV 
@@ -184,10 +188,10 @@ protocol KV
 
     clientKVRestStart @13 (
         cfg @0 : KVConfig,
-        port @1 : lib.Port,
+        port @1 : Option(lib.Port),
         bindIP @2 : Option(lib.TCPAddr),
         authToken @3 : Option(KVRestAuthToken)
-    );
+    ) -> KVRestListenInfo;
 
     clientKVRestStop @14 (
     );

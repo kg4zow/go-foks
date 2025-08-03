@@ -250,8 +250,19 @@ func (c *AgentConn) ClientKVUsage(
 func (c *AgentConn) ClientKVRestStart(
 	ctx context.Context,
 	arg lcl.ClientKVRestStartArg,
-) error {
-	return core.NotImplementedError{}
+) (
+	lcl.KVRestListenInfo,
+	error,
+) {
+	var zed lcl.KVRestListenInfo
+	ret, err := libkv.StartRestServer(
+		libkv.NewMetaContext(c.MetaContext(ctx)),
+		arg,
+	)
+	if err != nil {
+		return zed, err
+	}
+	return *ret, nil
 }
 
 func (c *AgentConn) ClientKVRestStop(

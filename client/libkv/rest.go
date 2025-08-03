@@ -278,7 +278,10 @@ func (r *RESTServer) Start(
 	m libclient.MetaContext,
 	arg lcl.ClientKVRestStartArg,
 	eng RESTer,
-) error {
+) (
+	*lcl.KVRestListenInfo,
+	error,
+) {
 	mux := http.NewServeMux()
 
 	v0prefix := "/v0/"
@@ -298,8 +301,8 @@ func (r *RESTServer) Start(
 		ip = arg.BindIP.String()
 	}
 	port := 8080
-	if arg.Port != 0 {
-		port = int(arg.Port)
+	if arg.Port != nil {
+		port = int(*arg.Port)
 	}
 	addr := net.JoinHostPort(ip, fmt.Sprintf("%d", port))
 
@@ -310,31 +313,37 @@ func (r *RESTServer) Start(
 
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	retPort := ln.Addr().(*net.TCPAddr).Port
 	r.srv = server
 	m.Infow("KV REST server", "stage", "starting", "addr", addr)
 	go server.Serve(ln)
-	return nil
+	return &lcl.KVRestListenInfo{
+		Port: proto.Port(retPort),
+	}, nil
 }
 
 func (a *App) StartRESTServer(
 	mc MetaContext,
 	arg lcl.ClientKVRestStartArg,
-) error {
+) (
+	*lcl.KVRestListenInfo,
+	error,
+) {
 	a.Lock()
 	defer a.Unlock()
 
 	if a.rest != nil {
-		return core.KVRestAlreadyRunningError{}
+		return nil, core.KVRestAlreadyRunningError{}
 	}
 	srv := &RESTServer{}
-	err := srv.Start(mc.MetaContext, arg, &MinderRESTWrapper{cfg: arg.Cfg})
+	ret, err := srv.Start(mc.MetaContext, arg, &MinderRESTWrapper{cfg: arg.Cfg})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	a.rest = srv
-	return nil
+	return ret, nil
 }
 
 func (a *App) StopRESTServer(mc MetaContext) error {

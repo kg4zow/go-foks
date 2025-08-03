@@ -1228,6 +1228,45 @@ func (c *ChunkNoncePayload) GetTypeUniqueID() rpc.TypeUniqueID {
 }
 func (c *ChunkNoncePayload) Bytes() []byte { return nil }
 
+type KVRestListenInfo struct {
+	Port lib.Port
+}
+type KVRestListenInfoInternal__ struct {
+	_struct struct{} `codec:",toarray"` //lint:ignore U1000 msgpack internal field
+	Port    *lib.PortInternal__
+}
+
+func (k KVRestListenInfoInternal__) Import() KVRestListenInfo {
+	return KVRestListenInfo{
+		Port: (func(x *lib.PortInternal__) (ret lib.Port) {
+			if x == nil {
+				return ret
+			}
+			return x.Import()
+		})(k.Port),
+	}
+}
+func (k KVRestListenInfo) Export() *KVRestListenInfoInternal__ {
+	return &KVRestListenInfoInternal__{
+		Port: k.Port.Export(),
+	}
+}
+func (k *KVRestListenInfo) Encode(enc rpc.Encoder) error {
+	return enc.Encode(k.Export())
+}
+
+func (k *KVRestListenInfo) Decode(dec rpc.Decoder) error {
+	var tmp KVRestListenInfoInternal__
+	err := dec.Decode(&tmp)
+	if err != nil {
+		return err
+	}
+	*k = tmp.Import()
+	return nil
+}
+
+func (k *KVRestListenInfo) Bytes() []byte { return nil }
+
 type KVRestAuthToken string
 type KVRestAuthTokenInternal__ string
 
@@ -1992,7 +2031,7 @@ func (c *ClientKVUsageArg) Bytes() []byte { return nil }
 
 type ClientKVRestStartArg struct {
 	Cfg       KVConfig
-	Port      lib.Port
+	Port      *lib.Port
 	BindIP    *lib.TCPAddr
 	AuthToken *KVRestAuthToken
 }
@@ -2012,11 +2051,17 @@ func (c ClientKVRestStartArgInternal__) Import() ClientKVRestStartArg {
 			}
 			return x.Import()
 		})(c.Cfg),
-		Port: (func(x *lib.PortInternal__) (ret lib.Port) {
+		Port: (func(x *lib.PortInternal__) *lib.Port {
 			if x == nil {
-				return ret
+				return nil
 			}
-			return x.Import()
+			tmp := (func(x *lib.PortInternal__) (ret lib.Port) {
+				if x == nil {
+					return ret
+				}
+				return x.Import()
+			})(x)
+			return &tmp
 		})(c.Port),
 		BindIP: (func(x *lib.TCPAddrInternal__) *lib.TCPAddr {
 			if x == nil {
@@ -2046,8 +2091,13 @@ func (c ClientKVRestStartArgInternal__) Import() ClientKVRestStartArg {
 }
 func (c ClientKVRestStartArg) Export() *ClientKVRestStartArgInternal__ {
 	return &ClientKVRestStartArgInternal__{
-		Cfg:  c.Cfg.Export(),
-		Port: c.Port.Export(),
+		Cfg: c.Cfg.Export(),
+		Port: (func(x *lib.Port) *lib.PortInternal__ {
+			if x == nil {
+				return nil
+			}
+			return (*x).Export()
+		})(c.Port),
 		BindIP: (func(x *lib.TCPAddr) *lib.TCPAddrInternal__ {
 			if x == nil {
 				return nil
@@ -2120,7 +2170,7 @@ type KVInterface interface {
 	ClientKVList(context.Context, ClientKVListArg) (CliKVListRes, error)
 	ClientKVRm(context.Context, ClientKVRmArg) error
 	ClientKVUsage(context.Context, KVConfig) (lib.KVUsage, error)
-	ClientKVRestStart(context.Context, ClientKVRestStartArg) error
+	ClientKVRestStart(context.Context, ClientKVRestStartArg) (KVRestListenInfo, error)
 	ClientKVRestStop(context.Context) error
 	ErrorWrapper() func(error) lib.Status
 	CheckArgHeader(ctx context.Context, h Header) error
@@ -2439,14 +2489,14 @@ func (c KVClient) ClientKVUsage(ctx context.Context, cfg KVConfig) (res lib.KVUs
 	res = tmp.Data.Import()
 	return
 }
-func (c KVClient) ClientKVRestStart(ctx context.Context, arg ClientKVRestStartArg) (err error) {
+func (c KVClient) ClientKVRestStart(ctx context.Context, arg ClientKVRestStartArg) (res KVRestListenInfo, err error) {
 	warg := &rpc.DataWrap[Header, *ClientKVRestStartArgInternal__]{
 		Data: arg.Export(),
 	}
 	if c.MakeArgHeader != nil {
 		warg.Header = c.MakeArgHeader()
 	}
-	var tmp rpc.DataWrap[Header, interface{}]
+	var tmp rpc.DataWrap[Header, KVRestListenInfoInternal__]
 	err = c.Cli.Call2(ctx, rpc.NewMethodV2(KVProtocolID, 13, "KV.clientKVRestStart"), warg, &tmp, 0*time.Millisecond, kVErrorUnwrapperAdapter{h: c.ErrorUnwrapper})
 	if err != nil {
 		return
@@ -2457,6 +2507,7 @@ func (c KVClient) ClientKVRestStart(ctx context.Context, arg ClientKVRestStartAr
 			return
 		}
 	}
+	res = tmp.Data.Import()
 	return
 }
 func (c KVClient) ClientKVRestStop(ctx context.Context) (err error) {
@@ -2874,11 +2925,12 @@ func KVProtocol(i KVInterface) rpc.ProtocolV2 {
 							return nil, err
 						}
 						typedArg := typedWrappedArg.Data
-						err := i.ClientKVRestStart(ctx, (typedArg.Import()))
+						tmp, err := i.ClientKVRestStart(ctx, (typedArg.Import()))
 						if err != nil {
 							return nil, err
 						}
-						ret := rpc.DataWrap[Header, interface{}]{
+						ret := rpc.DataWrap[Header, *KVRestListenInfoInternal__]{
+							Data:   tmp.Export(),
 							Header: i.MakeResHeader(),
 						}
 						return &ret, nil

@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"fmt"
 	"slices"
 	"testing"
+
+	"github.com/foks-proj/go-foks/proto/lcl"
 )
 
 func TestKVRest(t *testing.T) {
@@ -14,7 +17,7 @@ func TestKVRest(t *testing.T) {
 
 	var paths []string
 
-	for range 8 {
+	for range 21 {
 		dat := fsRandomString(t, 0)
 		name := fsRandomString(t, 24)
 		path := parentPath + "/" + name
@@ -23,5 +26,12 @@ func TestKVRest(t *testing.T) {
 	}
 
 	slices.Sort(paths)
+
+	tok := fsRandomString(t, 16)
+
+	var info lcl.KVRestListenInfo
+	b.runCmdToJSON(t, &info, "kv", "rest", "start", "--port", "0", "--auth-token", tok)
+
+	fmt.Printf("info ---> XXXX %+v\n", info)
 
 }

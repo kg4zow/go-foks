@@ -94,10 +94,13 @@ func InitReq(m MetaContext, actingAs *proto.FQTeamParsed) (*Minder, error) {
 func StartRestServer(
 	m MetaContext,
 	arg lcl.ClientKVRestStartArg,
-) error {
+) (
+	*lcl.KVRestListenInfo,
+	error,
+) {
 	app, err := appFromMeta(m)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	return app.StartRESTServer(m, arg)
 }

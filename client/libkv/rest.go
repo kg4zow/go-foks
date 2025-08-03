@@ -1,13 +1,14 @@
 package libkv
 
 import (
-	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/foks-proj/go-foks/client/libclient"
 	"github.com/foks-proj/go-foks/lib/core"
@@ -188,7 +189,7 @@ func (r *restReqV0) parsePagination(m libclient.MetaContext) error {
 	}
 
 	if hmac := r.req.URL.Query().Get("page_hmac"); len(hmac) == 64 {
-		h, err := hex.DecodeString(hmac)
+		h, err := core.B62Decode(hmac)
 		if err == nil {
 			isSet = true
 			var targ proto.HMAC
@@ -383,8 +384,72 @@ func (m *MinderRESTWrapper) Put(
 	)
 }
 
-func marshalListToJSON(targ http.ResponseWriter, list *rem.KVListRes) error {
-	return core.NotImplementedError{}
+func MarshalListToJSON(targ http.ResponseWriter, list *lcl.CliKVListRes) error {
+
+	type KVLE struct {
+		Name  string    `json:"name"`
+		Write string    `json:"write"`
+		Mtime time.Time `json:"mtime"`
+		Ctime time.Time `json:"ctime"`
+	}
+
+	type Pagination struct {
+		Hmac *string    `json:"hmac,omitempty"`
+		Time *time.Time `json:"time,omitempty"`
+	}
+
+	type Nxt struct {
+		DirID      string     `json:"dir_id"`
+		Pagination Pagination `json:"pagination"`
+	}
+
+	var ents []KVLE
+	for _, e := range list.Ents {
+		wr, err := e.Write.ShortStringErr()
+		if err != nil {
+			return err
+		}
+		kvle := KVLE{
+			Name:  e.Name.ToPath().String(),
+			Write: wr,
+			Mtime: e.Mtime.Import(),
+			Ctime: e.Ctime.Import(),
+		}
+		ents = append(ents, kvle)
+	}
+	var nxt *Nxt
+	if list.Nxt != nil {
+		nxt = &Nxt{}
+		did, err := list.Nxt.Id.KVNodeID().StringErr()
+		if err != nil {
+			return err
+		}
+		nxt.DirID = did
+		typ, err := list.Nxt.Nxt.GetT()
+		if err != nil {
+			return err
+		}
+		switch typ {
+		case proto.KVListPaginationType_MAC:
+			mac := core.B62Encode(list.Nxt.Nxt.Mac().Bytes())
+			nxt.Pagination.Hmac = &mac
+		case proto.KVListPaginationType_Time:
+			tm := list.Nxt.Nxt.Time()
+			t := tm.Import()
+			nxt.Pagination.Time = &t
+		}
+	}
+	targ.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(targ)
+	return enc.Encode(&struct {
+		Entries []KVLE `json:"entries"`
+		Next    *Nxt   `json:"next,omitempty"`
+		Parent  string `json:"parent,omitempty"`
+	}{
+		Entries: ents,
+		Next:    nxt,
+		Parent:  list.Parent.String(),
+	})
 }
 
 func (m *MinderRESTWrapper) list(
@@ -416,7 +481,7 @@ func (m *MinderRESTWrapper) list(
 		return err
 	}
 
-	err = marshalListToJSON(targ, tmp)
+	err = MarshalListToJSON(targ, tmp)
 	if err != nil {
 		return err
 	}

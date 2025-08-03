@@ -214,7 +214,7 @@ so all parent directories are created if they do not exist.
 the server in the background, and this command will return immediately.`,
 		quickKVOpts{},
 		func(cmd *cobra.Command) {
-			cmd.Flags().IntVarP(&port, "port", "p", 8080, "port to bind to (default 8080)")
+			cmd.Flags().IntVar(&port, "port", 8080, "port to bind to (default 8080)")
 			cmd.Flags().StringVarP(&bindIP, "bind-ip", "b", "127.0.0.1", "address to bind to (default 127.0.0.1)")
 			cmd.Flags().StringVar(&authToken, "auth-token", "", "authentication token to require of clients (default is no authentication)")
 		},

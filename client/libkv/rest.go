@@ -181,7 +181,7 @@ func (r *restReqV0) parsePagination(m libclient.MetaContext) error {
 	var ret RESTPagination
 	var isSet bool
 
-	if num := r.req.URL.Query().Get("page_num"); num != "" {
+	if num := r.req.URL.Query().Get("page_entries"); num != "" {
 		n, err := strconv.Atoi(num)
 		if err == nil {
 			isSet = true
@@ -403,38 +403,39 @@ func (m *MinderRESTWrapper) Put(
 		0,
 	)
 }
-func MarshalListToJSON(targ http.ResponseWriter, list *lcl.CliKVListRes) error {
-	targ.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(targ)
-	return enc.Encode(*list)
+
+type ListEntryJSON struct {
+	Name  string    `json:"name"`
+	Write string    `json:"write"`
+	Mtime time.Time `json:"mtime"`
+	Ctime time.Time `json:"ctime"`
 }
 
-func MarshalListToJSONv0(targ http.ResponseWriter, list *lcl.CliKVListRes) error {
+type PaginationJSON struct {
+	Hmac *string    `json:"hmac,omitempty"`
+	Time *time.Time `json:"time,omitempty"`
+}
 
-	type KVLE struct {
-		Name  string    `json:"name"`
-		Write string    `json:"write"`
-		Mtime time.Time `json:"mtime"`
-		Ctime time.Time `json:"ctime"`
-	}
+type ListNextJSON struct {
+	DirID      string         `json:"dir_id"`
+	Pagination PaginationJSON `json:"pagination"`
+}
 
-	type Pagination struct {
-		Hmac *string    `json:"hmac,omitempty"`
-		Time *time.Time `json:"time,omitempty"`
-	}
+type ListPageJSON struct {
+	Entries []ListEntryJSON `json:"entries"`
+	Next    *ListNextJSON   `json:"next,omitempty"`
+	Parent  string          `json:"parent,omitempty"`
+}
 
-	type Nxt struct {
-		DirID      string     `json:"dir_id"`
-		Pagination Pagination `json:"pagination"`
-	}
+func MarshalListToJSON(targ http.ResponseWriter, list *lcl.CliKVListRes) error {
 
-	var ents []KVLE
+	var ents []ListEntryJSON
 	for _, e := range list.Ents {
 		wr, err := e.Write.ShortStringErr()
 		if err != nil {
 			return err
 		}
-		kvle := KVLE{
+		kvle := ListEntryJSON{
 			Name:  e.Name.ToPath().String(),
 			Write: wr,
 			Mtime: e.Mtime.Import(),
@@ -442,9 +443,9 @@ func MarshalListToJSONv0(targ http.ResponseWriter, list *lcl.CliKVListRes) error
 		}
 		ents = append(ents, kvle)
 	}
-	var nxt *Nxt
+	var nxt *ListNextJSON
 	if list.Nxt != nil {
-		nxt = &Nxt{}
+		nxt = &ListNextJSON{}
 		did, err := list.Nxt.Id.KVNodeID().StringErr()
 		if err != nil {
 			return err
@@ -466,11 +467,7 @@ func MarshalListToJSONv0(targ http.ResponseWriter, list *lcl.CliKVListRes) error
 	}
 	targ.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(targ)
-	return enc.Encode(&struct {
-		Entries []KVLE `json:"entries"`
-		Next    *Nxt   `json:"next,omitempty"`
-		Parent  string `json:"parent,omitempty"`
-	}{
+	return enc.Encode(ListPageJSON{
 		Entries: ents,
 		Next:    nxt,
 		Parent:  list.Parent.String(),

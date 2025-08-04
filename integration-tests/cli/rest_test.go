@@ -7,6 +7,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/foks-proj/go-foks/client/libkv"
 	"github.com/foks-proj/go-foks/proto/lcl"
 	"github.com/stretchr/testify/require"
 )
@@ -35,23 +36,36 @@ func TestKVRest(t *testing.T) {
 	var info lcl.KVRestListenInfo
 	b.runCmdToJSON(t, &info, "kv", "rest", "start", "--port", "0", "--auth-token", tok)
 
-	// make a json request to info.Port on localhost using standard Go http client:
-	client := &http.Client{}
+	fetch := func(n int, nxt *libkv.ListNextJSON) *libkv.ListPageJSON {
+		// make a json request to info.Port on localhost using standard Go http client:
+		client := &http.Client{}
 
-	// test pagindated listing, with 12 items per page
-	n := 12
-	req, err := http.NewRequest("GET", fmt.Sprintf("http://localhost:%d/v0/-/%s/?page_num=%d", info.Port, parentPath, n), nil)
-	require.NoError(t, err)
-	req.Header.Set("Authorization", fmt.Sprintf("Basic %s", tok))
-	resp, err := client.Do(req)
-	require.NoError(t, err)
-	defer resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	var list lcl.CliKVListRes
-	err = json.NewDecoder(resp.Body).Decode(&list)
-	require.NoError(t, err)
-	require.Len(t, list.Ents, n)
-	require.NotNil(t, list.Nxt)
-	fmt.Printf("XXXX %+v\n", *list.Nxt)
+		qry := fmt.Sprintf("http://localhost:%d/v0/-/%s/?page_entries=%d", info.Port, parentPath, n)
+		if nxt != nil {
+			require.NotNil(t, nxt.Pagination.Hmac)
+			qry += fmt.Sprintf("&page_hmac=%s&page_dir_id=%s", *nxt.Pagination.Hmac, nxt.DirID)
+		}
+		req, err := http.NewRequest("GET", qry, nil)
+		require.NoError(t, err)
+		req.Header.Set("Authorization", fmt.Sprintf("Basic %s", tok))
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var list libkv.ListPageJSON
+		err = json.NewDecoder(resp.Body).Decode(&list)
+		require.NoError(t, err)
+		require.Len(t, list.Entries, n)
+		return &list
+	}
 
+	page := fetch(12, nil)
+	require.NotNil(t, page.Next)
+	require.NotNil(t, page.Next.Pagination)
+	require.Equal(t, parentPath+"/", page.Parent)
+
+	page2 := fetch(12, page.Next)
+	require.Nil(t, page2.Next)
+	require.Equal(t, parentPath+"/", page2.Parent)
+	require.Len(t, page2.Entries, 9)
 }

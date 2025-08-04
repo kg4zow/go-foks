@@ -1678,6 +1678,20 @@ func (d *DeviceID) UnmarshalJSON(data []byte) error {
 func (p *PartyID) UnmarshalJSON(data []byte) error {
 	return unmarshalJson(p, data, func(e EntityID) (PartyID, error) { return e.ToPartyID() })
 }
+func (k *KVNodeID) UnmarshalJSON(data []byte) error {
+	var s string
+	err := json.Unmarshal(data, &s)
+	if err != nil {
+		return err
+	}
+	var tmp KVNodeID
+	err = tmp.ImportFromString(s)
+	if err != nil {
+		return err
+	}
+	*k = tmp
+	return nil
+}
 
 func (t *StdHash) UnmarshalJSON(dat []byte) error            { return UnmarshalJsonFixed((*t)[:], dat) }
 func (m *MerkleTreeRFOutput) UnmarshalJSON(dat []byte) error { return UnmarshalJsonFixed((*m)[:], dat) }
@@ -1685,6 +1699,9 @@ func (m *MerkleRootHash) UnmarshalJSON(dat []byte) error     { return UnmarshalJ
 func (l *LinkHash) UnmarshalJSON(dat []byte) error           { return UnmarshalJsonFixed((*l)[:], dat) }
 func (t *TreeLocationCommitment) UnmarshalJSON(dat []byte) error {
 	return UnmarshalJsonFixed((*t)[:], dat)
+}
+func (d *DirentID) UnmarshalJSON(dat []byte) error {
+	return UnmarshalJsonFixed((*d)[:], dat)
 }
 
 func (s StatusCode) MarshalJSON() ([]byte, error) {

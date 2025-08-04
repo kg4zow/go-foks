@@ -1,9 +1,8 @@
 package cli
 
 import (
-	"bytes"
+	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"testing"
@@ -38,15 +37,21 @@ func TestKVRest(t *testing.T) {
 
 	// make a json request to info.Port on localhost using standard Go http client:
 	client := &http.Client{}
-	req, err := http.NewRequest("GET", fmt.Sprintf("http://localhost:%d/v0/-/%s/", info.Port, parentPath), nil)
+
+	// test pagindated listing, with 12 items per page
+	n := 12
+	req, err := http.NewRequest("GET", fmt.Sprintf("http://localhost:%d/v0/-/%s/?page_num=%d", info.Port, parentPath, n), nil)
 	require.NoError(t, err)
 	req.Header.Set("Authorization", fmt.Sprintf("Basic %s", tok))
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	var byt bytes.Buffer
-	_, err = io.Copy(&byt, resp.Body)
+	var list lcl.CliKVListRes
+	err = json.NewDecoder(resp.Body).Decode(&list)
 	require.NoError(t, err)
-	fmt.Printf("XXXXXX %s\n", string(byt.Bytes()))
+	require.Len(t, list.Ents, n)
+	require.NotNil(t, list.Nxt)
+	fmt.Printf("XXXX %+v\n", *list.Nxt)
+
 }

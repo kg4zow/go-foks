@@ -38,8 +38,9 @@ type RESTer interface {
 }
 
 type MinderRESTWrapper struct {
-	m   *Minder
 	cfg lcl.KVConfig
+	app *App
+	au  *libclient.UserContext
 }
 
 type RESTServer struct {
@@ -285,6 +286,7 @@ func (r *RESTServer) Start(
 	mux := http.NewServeMux()
 
 	v0prefix := "/v0/"
+	mBg := m.Background()
 	mux.HandleFunc(v0prefix, func(w http.ResponseWriter, req *http.Request) {
 		(&restReqV0{
 			path: req.URL.Path[len(v0prefix):],
@@ -293,7 +295,7 @@ func (r *RESTServer) Start(
 			req:  req,
 			arg:  arg,
 			eng:  eng,
-		}).handle(m)
+		}).handle(mBg)
 	})
 
 	ip := "127.0.0.1"
@@ -337,8 +339,13 @@ func (a *App) StartRESTServer(
 	if a.rest != nil {
 		return nil, core.KVRestAlreadyRunningError{}
 	}
+	au := mc.G().ActiveUser()
+	if au == nil {
+		return nil, core.NoActiveUserError{}
+	}
 	srv := &RESTServer{}
-	ret, err := srv.Start(mc.MetaContext, arg, &MinderRESTWrapper{cfg: arg.Cfg})
+	wrap := MinderRESTWrapper{cfg: arg.Cfg, app: a, au: au}
+	ret, err := srv.Start(mc.MetaContext, arg, &wrap)
 	if err != nil {
 		return nil, err
 	}
@@ -369,17 +376,21 @@ func (m *MinderRESTWrapper) Put(
 	args RESTArgs,
 	rdr io.Reader,
 ) error {
-	kvmc := NewMetaContext(mc).SetActiveUser(m.m.au)
+	kvmc := NewMetaContext(mc).SetActiveUser(m.au)
 	cfg := lcl.KVConfig{
 		MkdirP:      true,
 		OverwriteOk: true,
 		ActingAs:    args.ActingAs,
 		Roles:       args.Roles,
 	}
+	minder, err := m.app.Minder(kvmc, args.ActingAs)
+	if err != nil {
+		return err
+	}
 
 	return PutFile(rdr,
 		func(data []byte, isFinal bool) (proto.KVNodeID, error) {
-			prf, err := m.m.PutFileFirst(kvmc, cfg, args.Path, data, isFinal)
+			prf, err := minder.PutFileFirst(kvmc, cfg, args.Path, data, isFinal)
 			if err != nil {
 				var zed proto.KVNodeID
 				return zed, err
@@ -387,7 +398,7 @@ func (m *MinderRESTWrapper) Put(
 			return prf.NodeID, nil
 		},
 		func(id proto.FileID, data []byte, offset proto.Offset, final bool) error {
-			return m.m.PutFileChunk(kvmc, cfg, id, data, offset, final)
+			return minder.PutFileChunk(kvmc, cfg, id, data, offset, final)
 		},
 		0,
 	)
@@ -466,10 +477,14 @@ func (m *MinderRESTWrapper) list(
 	args RESTArgs,
 	targ http.ResponseWriter,
 ) error {
-	kvmc := NewMetaContext(mc).SetActiveUser(m.m.au)
+	kvmc := NewMetaContext(mc).SetActiveUser(mc.G().ActiveUser())
 	cfg := lcl.KVConfig{
 		ActingAs: args.ActingAs,
 		Roles:    args.Roles,
+	}
+	minder, err := m.app.Minder(kvmc, args.ActingAs)
+	if err != nil {
+		return err
 	}
 
 	opts := rem.KVListOpts{}
@@ -485,7 +500,7 @@ func (m *MinderRESTWrapper) list(
 		}
 		dirId = args.Page.DirID
 	}
-	tmp, err := m.m.List(kvmc, cfg, args.Path, dirId, opts)
+	tmp, err := minder.List(kvmc, cfg, args.Path, dirId, opts)
 	if err != nil {
 		return err
 	}
@@ -506,14 +521,18 @@ func (m *MinderRESTWrapper) Get(
 		return m.list(mc, args, targ)
 	}
 
-	kvmc := NewMetaContext(mc).SetActiveUser(m.m.au)
+	kvmc := NewMetaContext(mc).SetActiveUser(m.au)
 	cfg := lcl.KVConfig{
 		ActingAs: args.ActingAs,
+	}
+	minder, err := m.app.Minder(kvmc, args.ActingAs)
+	if err != nil {
+		return err
 	}
 	return GetFile(
 		targ,
 		func() (lcl.GetFileRes, error) {
-			tmp, err := m.m.GetFile(kvmc, cfg, args.Path)
+			tmp, err := minder.GetFile(kvmc, cfg, args.Path)
 			if err != nil {
 				var zed lcl.GetFileRes
 				return zed, err
@@ -521,7 +540,7 @@ func (m *MinderRESTWrapper) Get(
 			return *tmp, nil
 		},
 		func(id proto.FileID, offset proto.Offset) (lcl.GetFileChunkRes, error) {
-			tmp, err := m.m.GetFileChunk(kvmc, cfg, id, offset)
+			tmp, err := minder.GetFileChunk(kvmc, cfg, id, offset)
 			if err != nil {
 				var zed lcl.GetFileChunkRes
 				return zed, err
@@ -535,10 +554,14 @@ func (m *MinderRESTWrapper) Delete(
 	mc libclient.MetaContext,
 	args RESTArgs,
 ) error {
-	kvmc := NewMetaContext(mc).SetActiveUser(m.m.au)
+	kvmc := NewMetaContext(mc).SetActiveUser(m.au)
 	cfg := lcl.KVConfig{
 		ActingAs: args.ActingAs,
 		Roles:    args.Roles,
 	}
-	return m.m.Unlink(kvmc, cfg, args.Path)
+	minder, err := m.app.Minder(kvmc, args.ActingAs)
+	if err != nil {
+		return err
+	}
+	return minder.Unlink(kvmc, cfg, args.Path)
 }

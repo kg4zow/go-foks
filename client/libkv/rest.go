@@ -403,8 +403,13 @@ func (m *MinderRESTWrapper) Put(
 		0,
 	)
 }
-
 func MarshalListToJSON(targ http.ResponseWriter, list *lcl.CliKVListRes) error {
+	targ.Header().Set("Content-Type", "application/json")
+	enc := json.NewEncoder(targ)
+	return enc.Encode(*list)
+}
+
+func MarshalListToJSONv0(targ http.ResponseWriter, list *lcl.CliKVListRes) error {
 
 	type KVLE struct {
 		Name  string    `json:"name"`

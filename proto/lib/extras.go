@@ -1669,6 +1669,8 @@ func (d DeviceID) StringErr() (string, error)                 { return d.EntityI
 func (d DeviceID) MarshalJSON() ([]byte, error)               { return marsh(d) }
 func (p PartyID) StringErr() (string, error)                  { return p.EntityID().StringErr() }
 func (p PartyID) MarshalJSON() ([]byte, error)                { return marsh(p) }
+func (d DirentID) MarshalJSON() ([]byte, error)               { return marsh(d) }
+func (i KVNodeID) MarshalJSON() ([]byte, error)               { return marsh(i) }
 
 func (d *DeviceID) UnmarshalJSON(data []byte) error {
 	return unmarshalJson(d, data, func(e EntityID) (DeviceID, error) { return e.ToDeviceID() })
@@ -3022,6 +3024,11 @@ func (i *KVNodeID) ExportToDB() []byte {
 		return []byte{byte(KVNodeType_None)}
 	}
 	return i[:]
+}
+
+func (d DirentID) StringErr() (string, error) {
+	ret := B62Encode(d[:])
+	return ret, nil
 }
 
 func (n *NaclNonce) ExportToDB() []byte {

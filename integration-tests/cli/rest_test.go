@@ -55,16 +55,17 @@ func TestKVRest(t *testing.T) {
 		var list libkv.ListPageJSON
 		err = json.NewDecoder(resp.Body).Decode(&list)
 		require.NoError(t, err)
-		require.Len(t, list.Entries, n)
 		return &list
 	}
 
-	page := fetch(12, nil)
+	n := 12
+	page := fetch(n, nil)
 	require.NotNil(t, page.Next)
 	require.NotNil(t, page.Next.Pagination)
 	require.Equal(t, parentPath+"/", page.Parent)
+	require.Len(t, page.Entries, n)
 
-	page2 := fetch(12, page.Next)
+	page2 := fetch(n, page.Next)
 	require.Nil(t, page2.Next)
 	require.Equal(t, parentPath+"/", page2.Parent)
 	require.Len(t, page2.Entries, 9)

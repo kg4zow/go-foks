@@ -189,7 +189,7 @@ func (r *restReqV0) parsePagination(m libclient.MetaContext) error {
 		}
 	}
 
-	if hmac := r.req.URL.Query().Get("page_hmac"); len(hmac) == 64 {
+	if hmac := r.req.URL.Query().Get("page_hmac"); len(hmac) > 10 {
 		h, err := core.B62Decode(hmac)
 		if err == nil {
 			isSet = true
